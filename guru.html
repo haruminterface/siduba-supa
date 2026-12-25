@@ -135,7 +135,6 @@ ol{list-style:none;margin:0;padding:0}
       <h2>Jurnal mengajar</h2>
       <label for="materi">Catatan materi atau kejadian di kelas</label>
       <textarea id="materi" rows="4"></textarea>
-      <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="cekAkhir" style="width:auto"> Saya memindai ulang siswa di akhir pelajaran (yang hadir tetapi tidak dipindai keluar dicatat bolos jam akhir)</label>
       <button class="btn" id="btnTutup" type="button">Selesai mengajar dan tutup sesi</button>
     </div>
   </div>
@@ -286,7 +285,7 @@ async function bukaSesi(j){
 function tampilSesi(){
   $('daftar').hidden=$('btnMuat').hidden=true;$('sesi').hidden=false;
   $('sInfo').textContent=`${S.mapel}, ${S.kelas}`;
-  setMode(S.mode||'masuk');$('cekAkhir').checked=S.siswa.some(s=>s.keluar);renderSiswa();mulaiScan();
+  setMode(S.mode||'masuk');renderSiswa();mulaiScan();
 }
 const MODE={
   masuk:{c:'#1b7f4f',info:'Awal pelajaran: pindai QR setiap siswa. Jam masuk tercatat dan status menjadi Hadir.'},
@@ -339,20 +338,23 @@ function onScan(text){
   if(S.mode==='keluar'){
     if(s.status!=='HADIR')return setMsg($('msgS'),`${s.nama} belum tercatat hadir. Pindai di mode Awal pelajaran, atau ubah statusnya menjadi Hadir.`);
     if(s.keluar)return setMsg($('msgS'),`${s.nama} sudah tercatat keluar pukul ${s.keluar}.`,'warn');
-    s.keluar=w;$('cekAkhir').checked=true;setMsg($('msgS'),`${s.nama}: keluar pukul ${w}`,true);
+    s.keluar=w;setMsg($('msgS'),`${s.nama}: keluar pukul ${w}`,true);
   }else{
-    if(s.status==='HADIR'&&s.masuk&&!s.manual)return setMsg($('msgS'),`${s.nama} sudah tercatat masuk pukul ${s.masuk}.`,'warn');
+    if(s.status==='HADIR'&&s.masuk&&(!s.manual||s.keluar))return setMsg($('msgS'),`${s.nama} sudah tercatat masuk pukul ${s.masuk}. Untuk mencatat jam keluar, pilih Akhir pelajaran.`,'warn');
     s.status='HADIR';s.masuk=w;s.manual=false;s.keluar='';setMsg($('msgS'),`${s.nama}: masuk pukul ${w}`,true);
   }
   if(navigator.vibrate)navigator.vibrate(80);
   ls.set('sicoba_sesi',S);renderSiswa();
 }
 $('btnTutup').onclick=async()=>{
-  if(!confirm('Tutup sesi dan kirim rekap presensi serta jurnal?'))return;
-  const cek=$('cekAkhir').checked,n=wib();
-  if(cek&&!S.siswa.some(s=>s.keluar)&&!confirm('Belum ada siswa yang dipindai keluar. Semua siswa hadir akan dicatat BOLOS JAM AKHIR. Lanjutkan?'))return;
+  const n=wib(),adaKeluar=S.siswa.some(s=>s.keluar);   // pindai akhir dianggap dilakukan bila ada minimal 1 jam keluar
+  const hadir=S.siswa.filter(s=>s.status==='HADIR'),belum=hadir.filter(s=>!s.keluar).length;
+  const tanya=adaKeluar
+    ?(belum?`${belum} siswa hadir belum dipindai keluar dan akan dicatat BOLOS JAM AKHIR. Tutup sesi dan kirim?`:'Tutup sesi dan kirim rekap presensi serta jurnal?')
+    :(hadir.length?'Belum ada siswa yang dipindai keluar, jadi jam keluar akan kosong. Tetap tutup sesi dan kirim?':'Tutup sesi dan kirim rekap presensi serta jurnal?');
+  if(!confirm(tanya))return;
   const data={action:'simpan_sesi',token:P.token,client_id:crypto.randomUUID?crypto.randomUUID():Date.now()+'',niy:P.niy,id_jadwal:S.id_jadwal,tanggal:S.tanggal,mata_pelajaran:S.mapel,kelas:S.kelas,materi_note:$('materi').value.trim(),waktu_tutup:jamStr(n),
-    siswa:S.siswa.map(s=>({nis:s.nis,nama:s.nama,status:cek&&s.status==='HADIR'&&!s.keluar?'BOLOS_JAM_AKHIR':s.status,waktu_masuk:s.masuk,waktu_keluar:s.keluar}))};
+    siswa:S.siswa.map(s=>({nis:s.nis,nama:s.nama,status:adaKeluar&&s.status==='HADIR'&&!s.keluar?'BOLOS_JAM_AKHIR':s.status,waktu_masuk:s.masuk,waktu_keluar:s.keluar}))};
   try{scanner&&scanner.isScanning&&await scanner.stop();}catch(e){}
   try{await api(data);setMsg($('msgJ'),'Sesi ditutup dan data terkirim.',true);}
   catch(e){if(e.net||e.kode==='auth'||e.kode==='sibuk'||e.kode==='server'){const q=ls.get('sicoba_guru_q',[]);q.push(data);ls.set('sicoba_guru_q',q);setMsg($('msgJ'),e.kode==='auth'?'Sesi login berakhir. Data tersimpan; keluar akun, masuk lagi, lalu sambungkan internet.':'Sesi ditutup. Data tersimpan dan dikirim otomatis saat koneksi dan server siap.',true);}
